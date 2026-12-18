@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<title>Master Suite Pro v12.8.3</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at top, #0f2040 0%, #050b16 70%);
+    color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif; padding: 20px;
+  }
+  .card {
+    width: 100%; max-width: 390px; background: rgba(12,22,41,0.95);
+    border: 1px solid rgba(229,193,88,0.3); border-radius: 22px; padding: 26px 22px; text-align: center;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+  }
+  img { width: 74px; height: 74px; border-radius: 18px; margin-bottom: 12px; }
+  h1 { margin: 0 0 6px; font-size: 20px; color: #f5d36b; }
+  p { margin: 0 0 18px; font-size: 13px; color: #94a3b8; line-height: 1.5; }
+  input {
+    width: 100%; padding: 13px 14px; border-radius: 12px; border: 1px solid rgba(148,163,184,0.3);
+    background: #070f1e; color: #fff; font-size: 15px; text-align: center; outline: none; margin-bottom: 12px;
+  }
+  input:focus { border-color: #e5c158; }
+  button {
+    width: 100%; padding: 13px; border: none; border-radius: 12px; font-size: 15px; font-weight: 800;
+    background: linear-gradient(135deg, #d4af37, #f3d26c); color: #09111f; cursor: pointer;
+  }
+  button:disabled { opacity: 0.6; }
+  .msg { margin-top: 12px; font-size: 13px; color: #fca5a5; min-height: 20px; }
+</style>
+</head>
+<body>
+<div class="card" id="gateCard">
+  <img src="./icons/icon-192.png" alt="Master Suite Pro">
+  <h1>Master Suite Pro v12.8.3</h1>
+  <p id="gateSubtitle">أدخل الكود الموحّد لفك تشفير المنظومة (يُطلب مرة واحدة فقط على هذا الجهاز)</p>
+  <input type="password" id="codeInput" placeholder="أدخل الكود الموحّد..." autocomplete="off">
+  <button id="unlockBtn" type="button">🔓 فتح المنظومة</button>
+  <div class="msg" id="msgBox"></div>
+</div>
+<script>
+(function() {
+  if ('serviceWorker' in navigator) { navigator.serviceWorker.register('./sw.js').catch(() => {}); }
+  const STORAGE_KEY = 'ms_pwa_vault_code_v1283';
+  const input = document.getElementById('codeInput');
+  const btn = document.getElementById('unlockBtn');
+  const msg = document.getElementById('msgBox');
+
+  async function tryUnlock(code, isAuto) {
+    if (!code) { if (!isAuto) msg.textContent = 'يرجى إدخال الكود الموحّد.'; return; }
+    btn.disabled = true;
+    msg.style.color = '#bae6fd';
+    msg.textContent = 'جاري فك تشفير المنظومة...';
+    try {
+      const res = await fetch('./ms_vault.bin');
+      if (!res.ok) throw new Error('تعذر تحميل ملف المنظومة');
+      const buf = new Uint8Array(await res.arrayBuffer());
+      if (buf.length < 48 || String.fromCharCode(...buf.subarray(0, 4)) !== 'MSPW') {
+        throw new Error('ملف التشفير غير صالح');
+      }
+      const salt = buf.subarray(4, 20);
+      const iv = buf.subarray(20, 32);
+      const cipher = buf.subarray(32);
+      const baseKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveKey']);
+      const aesKey = await crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt, iterations: 300000, hash: 'SHA-256' },
+        baseKey, { name: 'AES-GCM', length: 256 }, false, ['decrypt']
+      );
+      const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, aesKey, cipher);
+      const html = new TextDecoder().decode(plainBuf);
+      try { localStorage.setItem(STORAGE_KEY, code); } catch (_) {}
+      document.open();
+      document.write(html);
+      document.close();
+    } catch (e) {
+      btn.disabled = false;
+      msg.style.color = '#fca5a5';
+      if (isAuto) {
+        try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+        msg.textContent = 'تم تحديث الكود الموحّد — يرجى إدخال الكود الجديد.';
+      } else {
+        msg.textContent = '❌ الكود الموحّد غير صحيح.';
+      }
+    }
+  }
+
+  btn.addEventListener('click', () => tryUnlock(input.value.trim(), false));
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(input.value.trim(), false); });
+
+  let saved = '';
+  try { saved = localStorage.getItem(STORAGE_KEY) || ''; } catch (_) {}
+  if (saved) tryUnlock(saved, true);
+})();
+</script>
+</body>
+</html>
